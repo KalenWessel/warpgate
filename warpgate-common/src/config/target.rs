@@ -393,6 +393,11 @@ pub struct TargetKubernetesOptions {
     // misgenerates.
     #[serde(default)]
     pub impersonation: KubernetesImpersonation,
+
+    // Prepended to every name Warpgate impersonates, e.g. "warpgate:". Keeps
+    // proxied identities apart from users who reach the cluster directly.
+    #[serde(default)]
+    pub impersonation_prefix: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Default, Enum, JsonSchema)]
@@ -408,6 +413,11 @@ pub enum KubernetesImpersonation {
     /// impersonation headers are dropped
     #[serde(rename = "warpgate_username")]
     WarpgateUsername,
+    /// `Impersonate-User` is set to the Warpgate username and one
+    /// `Impersonate-Group` to each of the user's access roles; client-supplied
+    /// impersonation headers are dropped
+    #[serde(rename = "warpgate_username_and_roles")]
+    WarpgateUsernameAndRoles,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq, Union, JsonSchema)]

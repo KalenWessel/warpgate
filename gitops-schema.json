@@ -79,6 +79,11 @@
           "const": "warpgate_username",
           "description": "`Impersonate-User` is set to the Warpgate username; client-supplied\nimpersonation headers are dropped",
           "type": "string"
+        },
+        {
+          "const": "warpgate_username_and_roles",
+          "description": "`Impersonate-User` is set to the Warpgate username and one\n`Impersonate-Group` to each of the user's access roles; client-supplied\nimpersonation headers are dropped",
+          "type": "string"
         }
       ]
     },
@@ -526,6 +531,13 @@
         "impersonation": {
           "$ref": "#/$defs/KubernetesImpersonation",
           "default": "off"
+        },
+        "impersonation_prefix": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "tls": {
           "$ref": "#/$defs/Tls",

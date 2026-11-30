@@ -2,7 +2,7 @@
   "openapi": "3.0.0",
   "info": {
     "title": "Warpgate Web Admin",
-    "version": "v0.31.0-18-ge419220fe-modified"
+    "version": "v0.31.1-2-g75ba8fc3-modified"
   },
   "servers": [
     {
@@ -6768,7 +6768,8 @@
         "enum": [
           "Off",
           "AllowAll",
-          "WarpgateUsername"
+          "WarpgateUsername",
+          "WarpgateUsernameAndRoles"
         ]
       },
       "KubernetesTargetAuth": {
@@ -9282,6 +9283,9 @@
           },
           "impersonation": {
             "$ref": "#/components/schemas/KubernetesImpersonation"
+          },
+          "impersonation_prefix": {
+            "type": "string"
           }
         }
       },
