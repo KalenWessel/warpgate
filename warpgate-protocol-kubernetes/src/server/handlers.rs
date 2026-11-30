@@ -27,7 +27,7 @@ use warpgate_common_http::{
 };
 use warpgate_core::logging::KubernetesAuditSubject;
 use warpgate_core::recordings::{TerminalRecorder, TerminalRecordingStreamId};
-use warpgate_core::{Services, WarpgateServerHandle};
+use warpgate_core::{ConfigProvider, Services, WarpgateServerHandle};
 
 use crate::audit::{
     PendingRun, StreamOperation, classify_node_run, classify_pod_write, classify_stream,
@@ -61,6 +61,42 @@ const MAX_BUFFERED_RESPONSE_BYTES: usize = 3 * 1024 * 1024;
 /// recorded, or logged.
 fn is_impersonation_header(name: &str) -> bool {
     name.to_ascii_lowercase().starts_with("impersonate-")
+}
+
+/// The headers that make the cluster evaluate a proxied request as the Warpgate
+/// user and their access roles, or none when the target does not enable
+/// impersonation. Client-supplied impersonation headers are dropped before
+/// this point, so these are the only ones that reach the cluster.
+async fn impersonation_headers(
+    options: &TargetKubernetesOptions,
+    subject: &KubernetesAuditSubject,
+    services: &Services,
+) -> Result<Vec<(http::HeaderName, http::HeaderValue)>> {
+    let Some(impersonation) = &options.impersonation else {
+        return Ok(vec![]);
+    };
+    let roles = services
+        .config_provider
+        .user_role_names(subject.user_id)
+        .await?;
+    // A name that is not a valid header value fails the request: dropping the
+    // user header would send the request as the target's own credential.
+    let value = |name: &str| {
+        http::HeaderValue::from_str(&format!("{}{name}", impersonation.prefix))
+            .with_context(|| format!("{name:?} is not a valid impersonation header value"))
+    };
+    let mut headers = Vec::with_capacity(roles.len() + 1);
+    headers.push((
+        http::HeaderName::from_static("impersonate-user"),
+        value(&subject.username)?,
+    ));
+    for role in &roles {
+        headers.push((
+            http::HeaderName::from_static("impersonate-group"),
+            value(role)?,
+        ));
+    }
+    Ok(headers)
 }
 
 /// Headers whose values are secrets or identity-spoofing vectors and so must
@@ -492,6 +528,9 @@ async fn _handle_normal_request_inner(
         http::header::ACCEPT_ENCODING,
         passthrough_accept_encoding(req.headers()),
     );
+    for (name, value) in impersonation_headers(k8s_options, audit_subject, services).await? {
+        request_builder = request_builder.header(name, value);
+    }
 
     debug!(
         filtered_headers = ?redact_headers(&upstream_headers),
@@ -702,6 +741,7 @@ async fn _handle_websocket_request_inner(
     }
 
     let ws_protocols = requested_websocket_protocols(req.headers());
+    let impersonation = impersonation_headers(k8s_options, audit_subject, services).await?;
 
     // Poem commits downstream protocol headers at on_upgrade, so negotiate
     // upstream first. Audit 101 before validation: the cluster's stream has
@@ -709,7 +749,7 @@ async fn _handle_websocket_request_inner(
     let connection = tokio::select! {
         biased;
         () = closed.cancelled() => bail!("Session closed while upgrading the Kubernetes websocket"),
-        result = connect_upstream_websocket(&client, full_url, &ws_protocols, || {
+        result = connect_upstream_websocket(&client, full_url, &ws_protocols, impersonation, || {
             if let Some(operation) = &operation {
                 operation.audit_event(audit_subject).emit();
             }
@@ -899,9 +939,14 @@ async fn connect_upstream_websocket(
     client: &reqwest::Client,
     url: Url,
     protocols: &[String],
+    impersonation: Vec<(http::HeaderName, http::HeaderValue)>,
     on_switching_protocols: impl FnOnce(),
 ) -> anyhow::Result<UpstreamWebsocket> {
-    let response = KubernetesWebsocketRequest(client.get(url))
+    let mut request = client.get(url);
+    for (name, value) in impersonation {
+        request = request.header(name, value);
+    }
+    let response = KubernetesWebsocketRequest(request)
         .upgrade()
         .protocols(protocols.to_vec())
         .send()
@@ -1232,7 +1277,7 @@ mod tests {
             let client = reqwest::Client::builder().http1_only().build().unwrap();
             let url = url::Url::parse(&format!("http://{address}/exec")).unwrap();
             let protocols = offered.iter().map(|p| p.to_string()).collect::<Vec<_>>();
-            let result = connect_upstream_websocket(&client, url, &protocols, || {}).await;
+            let result = connect_upstream_websocket(&client, url, &protocols, vec![], || {}).await;
             assert_eq!(
                 result.is_ok(),
                 succeeds,
@@ -1284,7 +1329,7 @@ mod tests {
         let url = Url::parse(&format!("http://127.0.0.1:{port}/exec")).unwrap();
 
         let started = AtomicBool::new(false);
-        let result = connect_upstream_websocket(&client, url, &[], || {
+        let result = connect_upstream_websocket(&client, url, &[], vec![], || {
             started.store(true, Ordering::SeqCst);
         })
         .await;
@@ -1342,7 +1387,7 @@ mod tests {
         let url = Url::parse(&format!("http://127.0.0.1:{port}/exec")).unwrap();
 
         let UpstreamWebsocket::Rejected(response) =
-            connect_upstream_websocket(&client, url, &[], || {
+            connect_upstream_websocket(&client, url, &[], vec![], || {
                 panic!("a rejected upgrade must not run the started callback")
             })
             .await

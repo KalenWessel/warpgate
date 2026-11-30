@@ -387,6 +387,26 @@ pub struct TargetKubernetesOptions {
 
     #[serde(default)]
     pub auth: KubernetesTargetAuth,
+
+    /// When set, every upstream request carries `Impersonate-User` and
+    /// `Impersonate-Group` headers naming the Warpgate user and their access
+    /// roles, so the cluster's own RBAC decides what they may do. The target's
+    /// credential then needs `impersonate` on `users` and `groups`.
+    #[serde(default)]
+    pub impersonation: Option<KubernetesImpersonation>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq, Object, JsonSchema)]
+pub struct KubernetesImpersonation {
+    /// Prepended to the username and to every role name. A prefix that no
+    /// other authenticator issues keeps proxied identities separate from
+    /// users who reach the cluster directly.
+    #[serde(default = "_default_impersonation_prefix")]
+    pub prefix: String,
+}
+
+fn _default_impersonation_prefix() -> String {
+    "warpgate:".into()
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq, Union, JsonSchema)]
