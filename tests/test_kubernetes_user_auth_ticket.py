@@ -199,8 +199,8 @@ def test_impersonation_with_roles(shared_wg, ticket_setup, echo_server_port):
     assert response.status_code == 200, response.text
     sent = [(k.lower(), v) for k, v in response.json()["headers"] if k.lower().startswith("impersonate-")]
     assert sorted(sent) == [
-        ("impersonate-group", f"warpgate:{role.name}"),
-        ("impersonate-user", f"warpgate:{user.username}"),
+        ("impersonate-group", role.name),
+        ("impersonate-user", user.username),
     ]
 
 
