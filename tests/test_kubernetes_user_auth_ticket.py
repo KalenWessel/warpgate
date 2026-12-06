@@ -189,7 +189,7 @@ def test_impersonation_with_roles(shared_wg, ticket_setup, echo_server_port):
     role, token = role_access_token(shared_wg, api, user, target)
     api.update_target(target.id, target_request(
         target.name, echo_server_port,
-        impersonation=sdk.KubernetesImpersonation.WARPGATEUSERNAMEANDROLES,
+        impersonation=sdk.KubernetesImpersonation.WARPGATEUSERNAME,
         impersonation_prefix="warpgate:",
     ))
     response = requests.get(

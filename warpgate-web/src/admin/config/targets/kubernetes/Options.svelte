@@ -83,9 +83,6 @@
                 Allow all (forward client headers as-is)
             </option>
             <option value={KubernetesImpersonation.WarpgateUsername}>
-                Auto-impersonate under Warpgate username
-            </option>
-            <option value={KubernetesImpersonation.WarpgateUsernameAndRoles}>
                 Auto-impersonate under Warpgate username and roles
             </option>
         </select>
@@ -98,19 +95,14 @@
     {/if}
     {#if options.impersonation === KubernetesImpersonation.WarpgateUsername}
         <InfoBox>
-            Sets Impersonate-User to the user's username. The target credential
-            needs the impersonate RBAC verb.
-        </InfoBox>
-    {/if}
-    {#if options.impersonation === KubernetesImpersonation.WarpgateUsernameAndRoles}
-        <InfoBox>
             Sets Impersonate-User to the user's username and one
-            Impersonate-Group per access role, so cluster RBAC on those groups
-            decides what the user may do. The target credential needs the
-            impersonate RBAC verb on users and groups.
+            Impersonate-Group per access role, which with SSO role sync are
+            their identity provider groups. Cluster RBAC on those groups decides
+            what the user may do, so the target credential needs the impersonate
+            verb on users and groups.
         </InfoBox>
     {/if}
-    {#if options.impersonation === KubernetesImpersonation.WarpgateUsername || options.impersonation === KubernetesImpersonation.WarpgateUsernameAndRoles}
+    {#if options.impersonation === KubernetesImpersonation.WarpgateUsername}
         <FormGroup floating label="Impersonation prefix (optional)">
             <input
                 class="form-control"

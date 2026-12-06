@@ -61,7 +61,7 @@ fn is_impersonation_header(name: &str) -> bool {
 
 /// The `Impersonate-*` headers to send upstream. No other path may carry one
 /// to the cluster. `roles` is only read by
-/// [`KubernetesImpersonation::WarpgateUsernameAndRoles`].
+/// [`KubernetesImpersonation::WarpgateUsername`]; it is empty otherwise.
 fn upstream_impersonation_headers(
     mode: KubernetesImpersonation,
     prefix: Option<&str>,
@@ -88,9 +88,9 @@ fn upstream_impersonation_headers(
         }
         KubernetesImpersonation::WarpgateUsername => {
             headers.insert("impersonate-user", value(username)?);
-        }
-        KubernetesImpersonation::WarpgateUsernameAndRoles => {
-            headers.insert("impersonate-user", value(username)?);
+            // Impersonation replaces the whole identity, so a user without
+            // groups matches only per-user RBAC. The roles are what the user's
+            // identity provider says they are.
             for role in roles {
                 headers.append("impersonate-group", value(role)?);
             }
@@ -294,7 +294,7 @@ pub async fn handle_api_request(
             // must not be confused.
             let options = target.options();
             let roles = match options.impersonation {
-                KubernetesImpersonation::WarpgateUsernameAndRoles => {
+                KubernetesImpersonation::WarpgateUsername => {
                     ctx.services()
                         .config_provider
                         .user_role_names(admitted.user_info().id)
@@ -1615,11 +1615,21 @@ mod tests {
             r#"{"impersonate-group":"system:masters, devs","impersonate-user":"root"}"#
         );
 
-        let own = headers(KubernetesImpersonation::WarpgateUsername);
-        assert_eq!(own.len(), 1);
-        assert_eq!(own.get("impersonate-user").unwrap(), "alice");
-
         let mode = KubernetesImpersonation::WarpgateUsername;
+
+        // The username plus one group per role; the client's own headers never
+        // reach the cluster.
+        let own = headers(mode);
+        assert_eq!(own.get("impersonate-user").unwrap(), "alice");
+        let groups: Vec<_> = own.get_all("impersonate-group").iter().collect();
+        assert_eq!(groups, ["TeamA", "Team B (UUID: 1)"]);
+        assert!(!own.contains_key("accept"));
+
+        // No roles, no groups.
+        let none = upstream_impersonation_headers(mode, None, &client, "alice", &[]).unwrap();
+        assert_eq!(none.get("impersonate-user").unwrap(), "alice");
+        assert_eq!(none.get_all("impersonate-group").iter().count(), 0);
+
         let utf8 = upstream_impersonation_headers(mode, None, &client, "józef", &[]).unwrap();
         assert_eq!(
             utf8.get("impersonate-user").unwrap().as_bytes(),
@@ -1627,14 +1637,7 @@ mod tests {
         );
         assert!(upstream_impersonation_headers(mode, None, &client, "a\r\nb", &[]).is_err());
 
-        // Roles become groups; the client's own headers never reach the cluster.
-        let with_roles = headers(KubernetesImpersonation::WarpgateUsernameAndRoles);
-        assert_eq!(with_roles.get("impersonate-user").unwrap(), "alice");
-        let groups: Vec<_> = with_roles.get_all("impersonate-group").iter().collect();
-        assert_eq!(groups, ["TeamA", "Team B (UUID: 1)"]);
-
         // The prefix applies to the user and every group.
-        let mode = KubernetesImpersonation::WarpgateUsernameAndRoles;
         let prefixed =
             upstream_impersonation_headers(mode, Some("warpgate:"), &client, "alice", &roles)
                 .unwrap();
