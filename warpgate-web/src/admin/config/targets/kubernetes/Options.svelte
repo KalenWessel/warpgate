@@ -102,13 +102,4 @@
             verb on users and groups.
         </InfoBox>
     {/if}
-    {#if options.impersonation === KubernetesImpersonation.WarpgateUsername}
-        <FormGroup floating label="Impersonation prefix (optional)">
-            <input
-                class="form-control"
-                placeholder="warpgate:"
-                bind:value={options.impersonationPrefix}
-            />
-        </FormGroup>
-    {/if}
 </Section>

@@ -19,10 +19,7 @@ from .api_client import admin_client, sdk
 from .util import alloc_port, poll, wait_port
 
 
-def target_request(
-    name, port, token="upstream-token", impersonation=sdk.KubernetesImpersonation.OFF,
-    impersonation_prefix=None,
-):
+def target_request(name, port, token="upstream-token", impersonation=sdk.KubernetesImpersonation.OFF):
     return sdk.TargetDataRequest(
         name=name,
         require_approval=False,
@@ -33,7 +30,6 @@ def target_request(
             cluster_url=f"http://127.0.0.1:{port}",
             tls=sdk.Tls(mode=sdk.TlsMode.DISABLED, verify=False),
             impersonation=impersonation,
-            impersonation_prefix=impersonation_prefix,
             auth=sdk.KubernetesTargetAuth(
                 sdk.KubernetesTargetAuthKubernetesTargetTokenAuth(
                     kind="Token", token=token,
@@ -190,7 +186,6 @@ def test_impersonation_with_roles(shared_wg, ticket_setup, echo_server_port):
     api.update_target(target.id, target_request(
         target.name, echo_server_port,
         impersonation=sdk.KubernetesImpersonation.WARPGATEUSERNAME,
-        impersonation_prefix="warpgate:",
     ))
     response = requests.get(
         f"https://localhost:{shared_wg.kubernetes_port}/{target.name}/api",

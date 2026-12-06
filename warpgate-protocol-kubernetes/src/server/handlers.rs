@@ -67,7 +67,6 @@ fn is_impersonation_header(name: &str) -> bool {
 /// [`KubernetesImpersonation::WarpgateUsername`]; it is empty otherwise.
 fn upstream_impersonation_headers(
     mode: KubernetesImpersonation,
-    prefix: Option<&str>,
     client_headers: &http::HeaderMap,
     username: &str,
     roles: &[String],
@@ -76,14 +75,13 @@ fn upstream_impersonation_headers(
     // UTF-8. An invalid name fails the request: dropping just its header would
     // send the request with fewer groups, or as the target credential itself.
     let value = |name: &str| {
-        let value = format!("{}{name}", prefix.unwrap_or_default());
         // Role names come from the identity provider, so an ordinary group can
         // be named after a Kubernetes built-in group. Impersonating it would
         // hand out that group's rights, so such a name fails the request.
-        if value.starts_with(RESERVED_NAME_PREFIX) {
-            bail!("refusing to impersonate the reserved name {value:?}");
+        if name.starts_with(RESERVED_NAME_PREFIX) {
+            bail!("refusing to impersonate the reserved name {name:?}");
         }
-        http::HeaderValue::from_bytes(value.as_bytes())
+        http::HeaderValue::from_bytes(name.as_bytes())
             .with_context(|| format!("{name:?} as an impersonation header value"))
     };
     let mut headers = http::HeaderMap::new();
@@ -314,7 +312,6 @@ pub async fn handle_api_request(
             };
             let impersonation = upstream_impersonation_headers(
                 options.impersonation,
-                options.impersonation_prefix.as_deref(),
                 req.headers(),
                 &admitted.user_info().username,
                 &roles,
@@ -1612,7 +1609,7 @@ mod tests {
         client.insert("accept", "*/*".parse().unwrap());
         let roles = ["TeamA".to_owned(), "Team B (UUID: 1)".to_owned()];
         let headers =
-            |mode| upstream_impersonation_headers(mode, None, &client, "alice", &roles).unwrap();
+            |mode| upstream_impersonation_headers(mode, &client, "alice", &roles).unwrap();
 
         assert!(headers(KubernetesImpersonation::Off).is_empty());
 
@@ -1636,39 +1633,26 @@ mod tests {
         assert!(!own.contains_key("accept"));
 
         // No roles, no groups.
-        let none = upstream_impersonation_headers(mode, None, &client, "alice", &[]).unwrap();
+        let none = upstream_impersonation_headers(mode, &client, "alice", &[]).unwrap();
         assert_eq!(none.get("impersonate-user").unwrap(), "alice");
         assert_eq!(none.get_all("impersonate-group").iter().count(), 0);
 
-        let utf8 = upstream_impersonation_headers(mode, None, &client, "józef", &[]).unwrap();
+        let utf8 = upstream_impersonation_headers(mode, &client, "józef", &[]).unwrap();
         assert_eq!(
             utf8.get("impersonate-user").unwrap().as_bytes(),
             "józef".as_bytes()
         );
-        assert!(upstream_impersonation_headers(mode, None, &client, "a\r\nb", &[]).is_err());
-
-        // The prefix applies to the user and every group.
-        let prefixed =
-            upstream_impersonation_headers(mode, Some("warpgate:"), &client, "alice", &roles)
-                .unwrap();
-        assert_eq!(prefixed.get("impersonate-user").unwrap(), "warpgate:alice");
-        let groups: Vec<_> = prefixed.get_all("impersonate-group").iter().collect();
-        assert_eq!(groups, ["warpgate:TeamA", "warpgate:Team B (UUID: 1)"]);
+        assert!(upstream_impersonation_headers(mode, &client, "a\r\nb", &[]).is_err());
 
         // One unencodable role fails the request instead of dropping that group.
         let bad = ["TeamA".to_owned(), "x\r\ny".to_owned()];
-        assert!(upstream_impersonation_headers(mode, None, &client, "alice", &bad).is_err());
+        assert!(upstream_impersonation_headers(mode, &client, "alice", &bad).is_err());
 
         // A role named after a Kubernetes built-in group never goes upstream,
         // since the name came from the identity provider.
         let masters = ["system:masters".to_owned()];
-        assert!(upstream_impersonation_headers(mode, None, &client, "alice", &masters).is_err());
-        assert!(upstream_impersonation_headers(mode, None, &client, "system:admin", &[]).is_err());
-        // A prefix moves such a name out of that namespace.
-        assert!(
-            upstream_impersonation_headers(mode, Some("warpgate:"), &client, "alice", &masters)
-                .is_ok()
-        );
+        assert!(upstream_impersonation_headers(mode, &client, "alice", &masters).is_err());
+        assert!(upstream_impersonation_headers(mode, &client, "system:admin", &[]).is_err());
     }
 
     #[test]

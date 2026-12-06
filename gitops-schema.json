@@ -527,13 +527,6 @@
           "$ref": "#/$defs/KubernetesImpersonation",
           "default": "off"
         },
-        "impersonation_prefix": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "tls": {
           "$ref": "#/$defs/Tls",
           "default": {
