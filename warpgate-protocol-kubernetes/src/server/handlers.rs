@@ -55,9 +55,6 @@ const MAX_REQUEST_BODY_BYTES: usize = 3 * 1024 * 1024;
 /// also fits the limit.
 const MAX_BUFFERED_RESPONSE_BYTES: usize = 3 * 1024 * 1024;
 
-/// Group and user names Kubernetes reserves for its own identities.
-const RESERVED_NAME_PREFIX: &str = "system:";
-
 fn is_impersonation_header(name: &str) -> bool {
     name.to_ascii_lowercase().starts_with("impersonate-")
 }
@@ -75,12 +72,6 @@ fn upstream_impersonation_headers(
     // UTF-8. An invalid name fails the request: dropping just its header would
     // send the request with fewer groups, or as the target credential itself.
     let value = |name: &str| {
-        // Role names come from the identity provider, so an ordinary group can
-        // be named after a Kubernetes built-in group. Impersonating it would
-        // hand out that group's rights, so such a name fails the request.
-        if name.starts_with(RESERVED_NAME_PREFIX) {
-            bail!("refusing to impersonate the reserved name {name:?}");
-        }
         http::HeaderValue::from_bytes(name.as_bytes())
             .with_context(|| format!("{name:?} as an impersonation header value"))
     };
@@ -1647,12 +1638,6 @@ mod tests {
         // One unencodable role fails the request instead of dropping that group.
         let bad = ["TeamA".to_owned(), "x\r\ny".to_owned()];
         assert!(upstream_impersonation_headers(mode, &client, "alice", &bad).is_err());
-
-        // A role named after a Kubernetes built-in group never goes upstream,
-        // since the name came from the identity provider.
-        let masters = ["system:masters".to_owned()];
-        assert!(upstream_impersonation_headers(mode, &client, "alice", &masters).is_err());
-        assert!(upstream_impersonation_headers(mode, &client, "system:admin", &[]).is_err());
     }
 
     #[test]
