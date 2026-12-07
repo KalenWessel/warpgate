@@ -404,12 +404,16 @@ pub enum KubernetesImpersonation {
     /// Client-supplied impersonation headers are forwarded as-is
     #[serde(rename = "allow_all")]
     AllowAll,
-    /// `Impersonate-User` is set to the Warpgate username and one
-    /// `Impersonate-Group` to each of the user's access roles, which with SSO
-    /// role sync are their identity provider groups. Client-supplied
-    /// impersonation headers are dropped.
+    /// `Impersonate-User` is set to the Warpgate username; client-supplied
+    /// impersonation headers are dropped
     #[serde(rename = "warpgate_username")]
     WarpgateUsername,
+    /// `Impersonate-User` is set to the Warpgate username and one
+    /// `Impersonate-Group` to each of the user's active access roles, which
+    /// with SSO role sync are their identity provider groups. Client-supplied
+    /// impersonation headers are dropped.
+    #[serde(rename = "warpgate_username_and_roles")]
+    WarpgateUsernameAndRoles,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq, Union, JsonSchema)]
