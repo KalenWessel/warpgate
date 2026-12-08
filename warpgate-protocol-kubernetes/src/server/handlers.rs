@@ -61,7 +61,7 @@ fn is_impersonation_header(name: &str) -> bool {
 
 /// The `Impersonate-*` headers to send upstream. No other path may carry one
 /// to the cluster. `roles` is only read by
-/// [`KubernetesImpersonation::WarpgateUsername`]; it is empty otherwise.
+/// [`KubernetesImpersonation::WarpgateUsernameAndRoles`]; it is empty otherwise.
 fn upstream_impersonation_headers(
     mode: KubernetesImpersonation,
     client_headers: &http::HeaderMap,
@@ -86,6 +86,9 @@ fn upstream_impersonation_headers(
             }
         }
         KubernetesImpersonation::WarpgateUsername => {
+            headers.insert("impersonate-user", value(username)?);
+        }
+        KubernetesImpersonation::WarpgateUsernameAndRoles => {
             headers.insert("impersonate-user", value(username)?);
             // Impersonation replaces the whole identity, so a user without
             // groups matches only per-user RBAC. The roles are what the user's
@@ -293,10 +296,10 @@ pub async fn handle_api_request(
             // must not be confused.
             let options = target.options();
             let roles = match options.impersonation {
-                KubernetesImpersonation::WarpgateUsername => {
+                KubernetesImpersonation::WarpgateUsernameAndRoles => {
                     ctx.services()
                         .config_provider
-                        .user_role_names(admitted.user_info().id)
+                        .user_role_names_for_target(admitted.user_info().id, target.id)
                         .await?
                 }
                 _ => vec![],
@@ -1613,7 +1616,12 @@ mod tests {
             r#"{"impersonate-group":"system:masters, devs","impersonate-user":"root"}"#
         );
 
-        let mode = KubernetesImpersonation::WarpgateUsername;
+        // warpgate_username leaves the groups out.
+        let plain = headers(KubernetesImpersonation::WarpgateUsername);
+        assert_eq!(plain.get("impersonate-user").unwrap(), "alice");
+        assert_eq!(plain.get_all("impersonate-group").iter().count(), 0);
+
+        let mode = KubernetesImpersonation::WarpgateUsernameAndRoles;
 
         // The username plus one group per role; the client's own headers never
         // reach the cluster.
